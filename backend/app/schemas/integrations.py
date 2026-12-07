@@ -6,9 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class DMSImportRequest(BaseModel):
-    provider: Literal["mock_dms", "sharepoint", "google_drive", "imanage", "netdocuments"] = (
-        "mock_dms"
-    )
+    provider: Literal[
+        "mock_dms", "sharepoint", "s3", "google_drive", "imanage", "netdocuments"
+    ] = "mock_dms"
     external_id: str = Field(..., min_length=1, max_length=255)
     document_type: str = "general"
 
@@ -72,3 +72,10 @@ class WordRedlinePayloadResponse(BaseModel):
     matter_title: str
     items: list[WordRedlineItem]
     disclaimer: str
+
+
+class BatchRedlineExportRequest(BaseModel):
+    matter_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=25)
+    attorney_signoff: bool = False
+    signoff_note: str = Field(default="", max_length=500)
+    require_approved_findings: bool = True

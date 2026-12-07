@@ -4,8 +4,16 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_db, require_matter_access
+from app.api.deps import (
+    format_actor_id,
+    get_current_user,
+    get_db,
+    require_matter_access,
+    require_roles,
+)
 from app.models.user import User
+from app.schemas.integrations import BatchRedlineExportRequest
+from app.services.audit import record_audit_log
 from app.services.eval_feedback import export_approved_feedback_dataset
 from app.services.exports import (
     export_chronology,
@@ -13,7 +21,11 @@ from app.services.exports import (
     export_review_table,
     export_risk_matrix,
 )
-from app.services.redline_export import export_redline_docx
+from app.services.redline_export import (
+    FindingsPendingApprovalError,
+    export_redline_bundle_zip,
+    export_redline_docx,
+)
 
 router = APIRouter(tags=["exports"])
 
@@ -146,6 +158,57 @@ async def download_feedback_eval_dataset(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/exports/redline-bundle.zip")
+async def download_redline_bundle_zip(
+    payload: BatchRedlineExportRequest,
+    current_user: User = Depends(require_roles("partner", "associate", "admin")),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export batch Track Changes .docx redlines in a ZIP archive behind attorney sign-off."""
+    for matter_id in payload.matter_ids:
+        await require_matter_access(session, matter_id=matter_id, user=current_user, write=False)
+
+    if not payload.attorney_signoff:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Explicit attorney sign-off is required before batch redline bundle export.",
+        )
+
+    try:
+        content, media_type, filename = await export_redline_bundle_zip(
+            session,
+            matter_ids=payload.matter_ids,
+            attorney_email=current_user.email,
+            signoff_note=payload.signoff_note,
+            require_approved_findings=payload.require_approved_findings,
+        )
+    except FindingsPendingApprovalError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    await record_audit_log(
+        session,
+        matter_id=payload.matter_ids[0],
+        actor_type="user",
+        actor_id=format_actor_id(current_user),
+        action="batch_redline_zip_exported",
+        response_metadata={
+            "matter_ids": [str(m) for m in payload.matter_ids],
+            "matter_count": len(payload.matter_ids),
+            "require_approved_findings": payload.require_approved_findings,
+        },
+        notes=payload.signoff_note.strip() or "Attorney batch redline bundle export",
+    )
+    await session.commit()
 
     return Response(
         content=content,

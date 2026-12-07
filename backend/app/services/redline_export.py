@@ -1,4 +1,5 @@
 import io
+import json
 import uuid
 import zipfile
 from datetime import UTC, datetime
@@ -289,3 +290,62 @@ async def export_redline_docx(
                 )
 
     return build_ooxml_docx(body_xml), _DOCX_MIME, f"{slug}_redline.docx"
+
+
+class FindingsPendingApprovalError(RuntimeError):
+    """Raised when batch redline export requires attorney review sign-off on open findings."""
+
+
+async def export_redline_bundle_zip(
+    session: AsyncSession,
+    *,
+    matter_ids: list[uuid.UUID],
+    attorney_email: str,
+    signoff_note: str = "",
+    require_approved_findings: bool = True,
+) -> tuple[bytes, str, str]:
+    """Bundle Track Changes .docx redline memos for multiple matters into a signed ZIP archive."""
+    manifest_items: list[dict[str, object]] = []
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for matter_id in matter_ids:
+            if require_approved_findings:
+                stmt = select(ExtractedFinding).where(
+                    ExtractedFinding.matter_id == matter_id,
+                    ExtractedFinding.finding_type.in_(
+                        ["risk_flag", "missing_protection", "clause"]
+                    ),
+                )
+                findings = list((await session.execute(stmt)).scalars().all())
+                pending = [
+                    f.title
+                    for f in findings
+                    if f.review_status not in {"approved", "edited"}
+                ]
+                if pending:
+                    raise FindingsPendingApprovalError(
+                        f"Matter {matter_id} has {len(pending)} finding(s) pending "
+                        "attorney approval."
+                    )
+
+            docx_bytes, _mime, filename = await export_redline_docx(session, matter_id=matter_id)
+            zf.writestr(filename, docx_bytes)
+            manifest_items.append(
+                {
+                    "matter_id": str(matter_id),
+                    "filename": filename,
+                    "size_bytes": len(docx_bytes),
+                }
+            )
+
+        manifest = {
+            "signed_off_by": attorney_email,
+            "signed_off_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "signoff_note": signoff_note.strip(),
+            "require_approved_findings": require_approved_findings,
+            "disclaimer": LEGAL_DISCLAIMER,
+            "documents": manifest_items,
+        }
+        zf.writestr("manifest.json", json.dumps(manifest, indent=2).encode("utf-8"))
+
+    return zip_buf.getvalue(), "application/zip", "redline-bundle.zip"
