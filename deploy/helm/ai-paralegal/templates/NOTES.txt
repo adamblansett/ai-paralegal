@@ -5,3 +5,6 @@ AI Paralegal ({{ .Chart.AppVersion }}) has been deployed to namespace {{ .Releas
 
 2. Apply PostgreSQL RLS policies as database administrator:
    psql "$DATABASE_URL" -f deploy/sql/rls_policies.sql
+
+3. Run Helm release smoke tests:
+   helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
