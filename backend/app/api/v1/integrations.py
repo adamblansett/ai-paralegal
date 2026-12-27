@@ -37,6 +37,7 @@ from app.services.integrations import (
     DMSFileItem,
     DMSNotConfiguredError,
     DMSProviderInfo,
+    DMSTimeoutError,
     get_dms_connector,
     list_dms_providers,
     send_single_webhook,
@@ -61,15 +62,26 @@ async def get_dms_providers(
 async def list_dms_files(
     provider: str,
     folder_id: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=500),
+    extensions: str | None = Query(default=None),
+    search: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
 ) -> list[DMSFileItem]:
     """List importable legal files from a DMS connector."""
     _ = current_user
+    ext_list = [e.strip() for e in extensions.split(",") if e.strip()] if extensions else None
     try:
         connector = get_dms_connector(provider)
-        return await connector.list_files(folder_id=folder_id)
+        return await connector.list_files(
+            folder_id=folder_id,
+            limit=limit,
+            extensions=ext_list,
+            name_contains=search,
+        )
     except DMSNotConfiguredError as exc:
         raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from exc
+    except DMSTimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -93,9 +105,13 @@ async def import_from_dms(
     await require_matter_access(session, matter_id=matter_id, user=current_user, write=True)
     try:
         connector = get_dms_connector(payload.provider)
-        filename, content_type, raw_bytes = await connector.download_file(payload.external_id)
+        filename, content_type, raw_bytes, content_sha256 = (
+            await connector.download_file_verified(payload.external_id)
+        )
     except DMSNotConfiguredError as exc:
         raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from exc
+    except DMSTimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
@@ -115,6 +131,7 @@ async def import_from_dms(
     meta = dict(doc.metadata_json or {})
     meta["dms_source_provider"] = payload.provider
     meta["dms_external_id"] = payload.external_id
+    meta["dms_content_sha256"] = content_sha256
     doc.metadata_json = meta
 
     await record_audit_log(
@@ -127,7 +144,8 @@ async def import_from_dms(
         actor_id=actor,
         new_state="pending",
         notes=(
-            f"Imported {filename} from DMS provider '{payload.provider}' ({payload.external_id})."
+            f"Imported {filename} from DMS provider '{payload.provider}' "
+            f"({payload.external_id}, sha256={content_sha256[:16]}...)."
         ),
     )
     await session.commit()

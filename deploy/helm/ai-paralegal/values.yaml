@@ -82,6 +82,7 @@ config:
 
 secrets:
   existingSecret: ""
+  enforceNonDefault: false
   databaseUrl: "postgresql+asyncpg://paralegal:CHANGE_ME@postgres.ai-paralegal.svc:5432/ai_paralegal"
   redisUrl: "rediss://redis.ai-paralegal.svc:6379/0"
   celeryBrokerUrl: "rediss://redis.ai-paralegal.svc:6379/0"
@@ -107,3 +108,13 @@ monitoring:
     enabled: false
     interval: 30s
     releaseLabel: prometheus
+
+smokeTest:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
