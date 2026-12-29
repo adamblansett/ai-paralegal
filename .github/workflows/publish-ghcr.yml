@@ -88,6 +88,8 @@ jobs:
           image: ${{ matrix.image_name }}@${{ steps.build.outputs.digest }}
           format: spdx-json
           output-file: sbom-${{ matrix.component }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
