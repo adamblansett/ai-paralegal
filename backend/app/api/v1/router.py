@@ -9,6 +9,7 @@ from app.api.v1 import (
     events,
     exports,
     findings,
+    handoffs,
     health,
     integrations,
     legal_ops,
@@ -34,3 +35,4 @@ api_v1_router.include_router(exports.router)
 api_v1_router.include_router(events.router)
 api_v1_router.include_router(integrations.router)
 api_v1_router.include_router(metrics.router)
+api_v1_router.include_router(handoffs.router)
