@@ -16,9 +16,6 @@ GENESIS_HASH = "0" * 64
 
 try:
     from ai_workforce_core import (
-        AuditChain as _CoreAuditChain,
-    )
-    from ai_workforce_core import (
         HandoffSignatureError,
         PIIRedactor,
         build_handoff_headers,
@@ -95,8 +92,6 @@ except ImportError:  # pragma: no cover - fallback when optional extra is absent
 
         def redact_text(self, text: str) -> Any:
             return type("_R", (), {"redacted_text": text, "redaction_count": 0})()
-
-    _CoreAuditChain = None  # type: ignore[assignment,misc]
 
 
 class HandoffAuditLedger:
