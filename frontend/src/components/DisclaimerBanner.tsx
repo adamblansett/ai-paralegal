@@ -11,7 +11,7 @@ export function DisclaimerBanner({ text }: DisclaimerBannerProps) {
       <p className="leading-relaxed">
         <span className="font-semibold">Attorney Review Required (Not Legal Advice):</span>{' '}
         {text ||
-          'AI-assisted legal operations work product. All extracted clauses, citations, risk flags, chronologies, and drafts must be independently verified by a licensed attorney before reliance.'}
+          'AI-assisted legal operations work product—not legal or financial advice. AI can make mistakes; all extracted clauses, citations, risk flags, chronologies, and drafts must be independently verified by a licensed attorney before reliance. Provided "as is" at your own risk with no warranty or liability.'}
       </p>
     </div>
   );
